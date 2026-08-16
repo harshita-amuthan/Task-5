@@ -1,0 +1,58 @@
+import socket
+import struct
+
+def main():
+    conn = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(3))
+
+    print("--- Starting Manual Packet Analyzer ---")
+
+    for _ in range(15):
+        raw_data, addr = conn.recvfrom(65536)
+
+        dest_mac, src_mac, eth_proto = struct.unpack('! 6s 6s H', raw_data[:14])
+
+        if socket.htons(eth_proto) == 8:
+            ip_header = raw_data[14:34]
+            iph = struct.unpack('! B B H H H B B H 4s 4s', ip_header)
+
+            version_ihl = iph[0]
+            ihl = version_ihl & 0xF
+            iph_length = ihl * 4
+
+            protocol = iph[6]
+            src_ip = socket.inet_ntoa(iph[8])
+            dest_ip = socket.inet_ntoa(iph[9])
+
+            payload = raw_data[14 + iph_length:]
+
+            if protocol == 6:
+                protocol_name = "TCP"
+                tcp_header = payload[:20]
+                if len(tcp_header) == 20:
+                    tcph = struct.unpack('! H H L L H H H H', tcp_header)
+                    doff_reserved = tcph[4]
+                    tcph_length = doff_reserved >> 12
+                    app_payload = payload[tcph_length * 4:]
+                else:
+                    app_payload = b""
+            elif protocol == 17:
+                protocol_name = "UDP"
+                udph_length = 8
+                app_payload = payload[udph_length:]
+            else:
+                protocol_name = "Other"
+                app_payload = payload
+
+            print(f"[*] IP {src_ip} -> {dest_ip} | Protocol: {protocol_name}")
+
+            if app_payload:
+                decoded_payload = app_payload.decode('utf-8', errors='ignore').strip()
+                if decoded_payload:
+                    print(f"    Payload: {decoded_payload[:60]}...\n")
+                else:
+                    print("    Payload: [Unreadable Binary Data]\n")
+            else:
+                print("    Payload: None\n")
+
+if __name__ == "__main__":
+    main()
